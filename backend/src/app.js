@@ -29,6 +29,13 @@ export function createApp({ dbPath } = {}) {
     express.static(path.resolve(process.cwd(), 'uploads')),
   );
 
+  // Admin Panel UI
+  const adminPublicDir = path.resolve(process.cwd(), '..', 'admin', 'public');
+  app.use('/admin', express.static(adminPublicDir));
+  app.get('/admin/*', (_req, res) => {
+    res.sendFile(path.join(adminPublicDir, 'index.html'));
+  });
+
   // Swagger UI (clean: no topbar, no Servers dropdown, no schema clutter)
   app.use(
     '/api-docs',
