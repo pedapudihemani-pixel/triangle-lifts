@@ -174,6 +174,29 @@ export function initDatabase(dbPath) {
     );
   }
 
+  // Ensure default customer demo account survives ephemeral Render restarts
+  const existingCustomer = db
+    .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+    .get('hemani@trianglelifts.com');
+  if (!existingCustomer) {
+    const customerHash = bcrypt.hashSync('Triangle@123', 10);
+    db.prepare(
+      `INSERT INTO users (
+        id, full_name, email, mobile, city, residence_type, role,
+        password_hash, site_survey_alerts, use_metric_dimensions, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'customer', ?, 1, 1, ?)`,
+    ).run(
+      'usr_hemani_default',
+      'Hemani',
+      'hemani@trianglelifts.com',
+      '+91 98450 12345',
+      'Visakhapatnam',
+      'Residential Villa',
+      customerHash,
+      new Date().toISOString(),
+    );
+  }
+
   dbInstance = db;
   return db;
 }

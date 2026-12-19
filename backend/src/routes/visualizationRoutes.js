@@ -158,6 +158,14 @@ router.get('/renders', requireAuth, (req, res) => {
  */
 router.post('/renders', requireAuth, (req, res) => {
   const db = getDb();
+  const userExists = db
+    .prepare('SELECT id FROM users WHERE id = ?')
+    .get(req.auth.userId);
+  if (!userExists) {
+    return res.status(401).json({
+      error: 'Session expired. Please sign out and sign in again.',
+    });
+  }
   const id = `rnd_${crypto.randomUUID()}`;
   const createdAt = new Date().toISOString();
 

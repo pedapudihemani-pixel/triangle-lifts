@@ -162,6 +162,11 @@ router.post(
         },
       ];
 
+      const validUserId = req.auth?.userId
+        ? db.prepare('SELECT id FROM users WHERE id = ?').get(req.auth.userId)
+          ?.id || null
+        : null;
+
       db.prepare(
         `INSERT INTO enquiries (
           id, reference_code, user_id, lift_model_id, lift_model_name,
@@ -172,7 +177,7 @@ router.post(
       ).run(
         id,
         referenceCode,
-        req.auth?.userId || null,
+        validUserId,
         lift.id,
         lift.name,
         customerName,
