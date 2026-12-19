@@ -180,6 +180,33 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/v1/visualizations/generate-from-video': {
+      post: {
+        tags: ['AI Studio'],
+        summary: 'Upload 20s 360° house video & generate best-spot lift installation',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['house_video', 'lift_model_id'],
+                properties: {
+                  house_video: { type: 'string', format: 'binary' },
+                  lift_model_id: { type: 'string' },
+                  room_label: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Best 360° frame & generated lift installation preview' },
+          422: { description: 'No suitable lift space detected' },
+        },
+      },
+    },
     '/api/v1/visualizations/renders': {
       get: {
         tags: ['AI Studio'],

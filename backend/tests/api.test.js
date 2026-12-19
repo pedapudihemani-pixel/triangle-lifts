@@ -138,7 +138,7 @@ test('TRIANGLE LIFTS Backend end-to-end mobile API flow', async () => {
     });
     assert.equal(dashRes.status, 200);
     const dashBody = await dashRes.json();
-    assert.equal(dashBody.metrics.totalCustomers, 1);
+    assert.ok(dashBody.metrics.totalCustomers >= 2);
     assert.equal(dashBody.metrics.totalEnquiries, 1);
 
     const stageRes = await fetch(

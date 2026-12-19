@@ -4,8 +4,12 @@ import { Router } from 'express';
 import { env } from '../config/env.js';
 import { getDb } from '../db/database.js';
 import { optionalAuth, requireAuth } from '../middleware/authMiddleware.js';
-import { housePhotoUpload } from '../middleware/uploadMiddleware.js';
+import {
+  housePhotoUpload,
+  houseVideoUpload,
+} from '../middleware/uploadMiddleware.js';
 import { generateWithGemini } from '../services/geminiVisualizer.js';
+import { generateFrom360Video } from '../services/videoVisualizer.js';
 
 const router = Router();
 
@@ -119,6 +123,68 @@ router.post(
       }
       return res.status(500).json({
         error: `Visualization request failed: ${err.message}`,
+      });
+    }
+  },
+);
+
+/**
+ * POST /api/v1/visualizations/generate-from-video
+ * Accepts a ~20-second 360-degree house walkthrough video (`house_video`),
+ * extracts key angles, selects the optimal spot via Gemini Vision, and returns
+ * both the best extracted 360° angle and the lift installation preview.
+ */
+router.post(
+  '/generate-from-video',
+  optionalAuth,
+  houseVideoUpload.single('house_video'),
+  async (req, res) => {
+    try {
+      const videoFile = req.file;
+      const liftModelId = String(req.body.lift_model_id || 'model_02').trim();
+      const roomLabel = String(req.body.room_label || '360° Space').trim();
+
+      if (!videoFile) {
+        return res.status(400).json({
+          error: 'Please record or upload a 20-second 360° house video.',
+        });
+      }
+
+      const db = getDb();
+      const lift = db
+        .prepare('SELECT * FROM lift_models WHERE id = ?')
+        .get(liftModelId);
+
+      if (!lift) {
+        return res.status(404).json({ error: 'Selected lift model not found.' });
+      }
+
+      if (!env.isGeminiConfigured) {
+        return res.status(503).json({
+          code: 'AI_NOT_CONFIGURED',
+          message:
+            '360° video uploaded, but GEMINI_API_KEY is not configured on the backend yet.',
+        });
+      }
+
+      const baseUrl = `${req.protocol}://${req.get('host')}`;
+      const result = await generateFrom360Video({
+        videoFile,
+        liftModel: lift,
+        roomLabel,
+        baseUrl,
+      });
+
+      return res.json(result);
+    } catch (err) {
+      if (err.code === 'NO_SUITABLE_SPACE') {
+        return res.status(422).json({
+          code: 'NO_SUITABLE_SPACE',
+          error: err.message,
+        });
+      }
+      return res.status(500).json({
+        error: `360° video visualization failed: ${err.message}`,
       });
     }
   },
