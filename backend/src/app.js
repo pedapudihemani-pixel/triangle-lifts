@@ -29,10 +29,20 @@ export function createApp({ dbPath } = {}) {
     express.static(path.resolve(process.cwd(), 'uploads')),
   );
 
-  // Admin Panel UI
+  // Admin Panel UI (disable HTML caching so UI updates show immediately)
   const adminPublicDir = path.resolve(process.cwd(), '..', 'admin', 'public');
-  app.use('/admin', express.static(adminPublicDir));
+  app.use(
+    '/admin',
+    express.static(adminPublicDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-store');
+        }
+      },
+    }),
+  );
   app.get('/admin/*', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.sendFile(path.join(adminPublicDir, 'index.html'));
   });
 
