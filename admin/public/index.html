@@ -10,6 +10,21 @@
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var t =
+            localStorage.getItem('tl_admin_token') ||
+            sessionStorage.getItem('tl_admin_token') ||
+            '';
+          document.documentElement.dataset.auth = t
+            ? 'authenticated'
+            : 'unauthenticated';
+        } catch (_e) {
+          document.documentElement.dataset.auth = 'unauthenticated';
+        }
+      })();
+    </script>
     <style>
       :root {
         --bg: #faf8f5;
@@ -36,16 +51,26 @@
       }
 
       * { box-sizing: border-box; }
-      body {
+      html, body {
         margin: 0;
+        padding: 0;
+        height: 100%;
+        width: 100%;
+      }
+      body {
         font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
         background: var(--bg);
         color: var(--text);
-        overflow-x: hidden;
+        overflow: hidden;
         -webkit-font-smoothing: antialiased;
       }
 
-      .hidden { display: none !important; }
+      .hidden,
+      [hidden] { display: none !important; }
+      html[data-auth='authenticated'] #loginView,
+      html[data-auth='unauthenticated'] #adminShell {
+        display: none !important;
+      }
 
       /* Top API Loading Bar */
       #topLoader {
@@ -70,6 +95,10 @@
       }
 
       /* Keyframes */
+      @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
       @keyframes fadeSlideUp {
         from { opacity: 0; transform: translateY(18px); }
         to { opacity: 1; transform: translateY(0); }
@@ -240,14 +269,21 @@
       /* Login Screen */
       #loginView {
         position: relative;
-        min-height: 100vh;
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
         display: grid;
         grid-template-columns: 1.08fr 1fr;
+        grid-template-rows: 1fr;
         background: var(--bg);
         overflow: hidden;
       }
+      /* Pin both panels to one row so they never stack on desktop */
+      #loginView > .login-showcase { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; }
+      #loginView > .login-form-panel { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; }
       .login-showcase {
         position: relative;
+        height: 100%;
         background: repeating-linear-gradient(
           90deg,
           var(--dark) 0px,
@@ -256,11 +292,12 @@
           var(--dark-stripe) 20px
         );
         color: #fff;
-        padding: 48px 52px;
+        padding: clamp(24px, 4.5vh, 48px) clamp(28px, 4vw, 52px);
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        overflow: hidden;
+        overflow-y: auto;
+        overflow-x: hidden;
       }
       .login-showcase::before {
         content: '';
@@ -290,17 +327,17 @@
         box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
       }
       .showcase-hero {
-        margin: 28px 0;
+        margin: clamp(14px, 2.8vh, 28px) 0;
         animation: fadeSlideUp 0.68s var(--ease) 0.08s both;
       }
       .showcase-hero h1 {
         margin: 10px 0 12px;
-        font-size: 38px;
+        font-size: clamp(28px, 4.2vh, 38px);
         line-height: 1.14;
         letter-spacing: -0.7px;
       }
       .showcase-hero p {
-        margin: 0 0 26px;
+        margin: 0 0 clamp(14px, 2.6vh, 26px);
         color: #d6cdc4;
         font-size: 14.5px;
         line-height: 1.65;
@@ -346,12 +383,22 @@
       }
       .login-form-panel {
         position: relative;
+        height: 100%;
         display: flex;
+        flex-direction: column;
         align-items: center;
-        justify-content: center;
-        padding: 40px 28px;
+        padding: clamp(18px, 3.5vh, 40px) 28px;
         background: radial-gradient(circle at 85% 15%, rgba(210, 180, 140, 0.18), transparent 46%),
           var(--bg);
+        overflow-y: auto;
+        overflow-x: hidden;
+      }
+      .login-orbs {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 0;
       }
       .orb {
         position: absolute;
@@ -370,10 +417,11 @@
         z-index: 2;
         width: 100%;
         max-width: 430px;
+        margin: auto;
         border-radius: 26px;
         border: 1px solid var(--border);
         background: var(--surface);
-        padding: 36px 32px;
+        padding: clamp(22px, 3.8vh, 36px) 32px;
         box-shadow: var(--shadow-md);
         animation: scaleSpring 0.6s var(--ease) both;
       }
@@ -416,16 +464,25 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
       }
 
       /* Admin Shell */
       #adminShell {
         display: flex;
-        min-height: 100vh;
-        animation: fadeSlideUp 0.4s var(--ease) both;
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+        animation: fadeIn 0.28s var(--ease) both;
       }
       .sidebar {
         width: 264px;
+        flex: 0 0 264px;
+        height: 100%;
+        overflow-y: auto;
+        overflow-x: hidden;
         background: repeating-linear-gradient(
           90deg,
           var(--dark) 0px,
@@ -438,10 +495,12 @@
         display: flex;
         flex-direction: column;
         gap: 4px;
-        position: sticky;
-        top: 0;
-        height: 100vh;
         box-shadow: 6px 0 28px rgba(26, 20, 16, 0.14);
+        z-index: 10;
+      }
+      .sidebar-spacer {
+        flex: 1;
+        min-height: 16px;
       }
       .sidebar-brand {
         display: flex;
@@ -514,8 +573,16 @@
 
       .main {
         flex: 1;
+        min-width: 0;
+        height: 100%;
+        overflow-y: auto;
+        overflow-x: hidden;
         padding: 28px 34px 40px;
+      }
+      .main-inner {
+        width: 100%;
         max-width: 1340px;
+        margin: 0 auto;
       }
       .topbar {
         display: flex;
@@ -547,7 +614,7 @@
       /* Metric Cards */
       .metrics-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
         gap: 16px;
         margin-bottom: 22px;
       }
@@ -643,7 +710,7 @@
       /* Lift Cards Grid */
       .lifts-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
         gap: 18px;
       }
       .lift-card {
@@ -817,18 +884,88 @@
       }
 
       @media (max-width: 900px) {
-        #loginView { grid-template-columns: 1fr; }
-        .login-showcase { padding: 32px 24px; }
+        html, body {
+          height: auto;
+          min-height: 100%;
+          overflow-x: hidden;
+          overflow-y: auto;
+        }
+        #loginView {
+          height: auto;
+          min-height: 100vh;
+          min-height: 100dvh;
+          grid-template-columns: 1fr;
+          grid-template-rows: auto auto;
+          overflow: visible;
+        }
+        #loginView > .login-showcase,
+        #loginView > .login-form-panel {
+          grid-column: 1;
+          grid-row: auto;
+          height: auto;
+        }
+        .login-showcase {
+          padding: 28px 20px;
+          overflow: hidden;
+        }
+        .showcase-hero { margin: 18px 0; }
         .showcase-hero h1 { font-size: 26px; }
-        #adminShell { flex-direction: column; }
+        .showcase-hero p { margin-bottom: 18px; }
+        .showcase-preview-card { max-width: 100%; }
+        .login-form-panel {
+          padding: 24px 16px 36px;
+          overflow: visible;
+        }
+        .login-shell {
+          padding: 26px 20px;
+          margin: 0 auto;
+        }
+        #adminShell {
+          flex-direction: column;
+          height: auto;
+          min-height: 100vh;
+          min-height: 100dvh;
+          overflow: visible;
+        }
         .sidebar {
           width: 100%;
+          flex: none;
           height: auto;
-          position: static;
+          overflow: visible;
+          padding: 16px 14px;
+          gap: 10px;
         }
+        .sidebar-brand {
+          padding: 0 4px 12px;
+          margin-bottom: 4px;
+        }
+        .sidebar-spacer { display: none; }
         #navIndicator { display: none; }
-        .nav-list { flex-direction: row; flex-wrap: wrap; }
-        .main { padding: 20px 16px; }
+        .nav-list { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+        .nav-btn {
+          height: 38px;
+          padding: 0 12px;
+          font-size: 12.5px;
+        }
+        .nav-btn:hover { transform: none; }
+        .nav-btn.active {
+          background: linear-gradient(135deg, rgba(156, 122, 84, 0.42), rgba(210, 180, 140, 0.18));
+          box-shadow: inset 3px 0 0 var(--gold-light);
+        }
+        .main {
+          height: auto;
+          overflow: visible;
+          padding: 20px 16px 32px;
+        }
+      }
+      @media (max-width: 600px) {
+        .search-input { max-width: 100%; }
+        .toast {
+          left: 16px;
+          right: 16px;
+          bottom: 16px;
+          min-width: 0;
+        }
       }
     </style>
   </head>
@@ -882,8 +1019,10 @@
       </div>
 
       <div class="login-form-panel">
-        <div class="orb orb-1"></div>
-        <div class="orb orb-2"></div>
+        <div class="login-orbs" aria-hidden="true">
+          <div class="orb orb-1"></div>
+          <div class="orb orb-2"></div>
+        </div>
         <div class="login-shell">
           <div class="eyebrow" style="color: var(--bronze)">ADMIN CONSOLE</div>
           <h2 style="margin: 8px 0 6px; font-size: 26px; letter-spacing: -0.4px">
@@ -953,7 +1092,7 @@
     </div>
 
     <!-- Authenticated Admin Shell -->
-    <div id="adminShell" class="hidden">
+    <div id="adminShell" class="hidden" hidden>
       <aside class="sidebar">
         <div class="sidebar-brand">
           <div class="brand-emblem" style="width: 38px; height: 38px; font-size: 15px">▲</div>
@@ -987,7 +1126,7 @@
           </button>
         </div>
 
-        <div style="flex: 1"></div>
+        <div class="sidebar-spacer"></div>
         <button id="logoutBtn" class="nav-btn" style="color: #f4b4a8">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           Sign Out
@@ -995,6 +1134,7 @@
       </aside>
 
       <main class="main">
+        <div class="main-inner">
         <div class="topbar">
           <div>
             <div class="eyebrow" style="color: var(--bronze)">LIVE API SYNC</div>
@@ -1093,6 +1233,7 @@
             <div style="overflow-x: auto" id="rendersTableWrap"></div>
           </div>
         </section>
+        </div>
       </main>
     </div>
 
@@ -1135,13 +1276,87 @@
           : window.location.origin;
       const API = `${API_ORIGIN}/api/v1/admin`;
 
-      let token = localStorage.getItem('tl_admin_token') || '';
+      const TOKEN_KEY = 'tl_admin_token';
+      const SECTION_KEY = 'tl_admin_section';
+      const VALID_SECTIONS = ['dashboard', 'enquiries', 'lifts', 'customers', 'renders'];
+
+      function readStoredToken() {
+        try {
+          return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
+        } catch (_e) {
+          return '';
+        }
+      }
+
+      function persistToken(newToken, remember) {
+        try {
+          if (remember) {
+            localStorage.setItem(TOKEN_KEY, newToken);
+            sessionStorage.removeItem(TOKEN_KEY);
+          } else {
+            sessionStorage.setItem(TOKEN_KEY, newToken);
+            localStorage.removeItem(TOKEN_KEY);
+          }
+        } catch (_e) {}
+      }
+
+      function clearStoredAuth() {
+        try {
+          localStorage.removeItem(TOKEN_KEY);
+          sessionStorage.removeItem(TOKEN_KEY);
+          sessionStorage.removeItem(SECTION_KEY);
+        } catch (_e) {}
+      }
+
+      function readStoredSection() {
+        try {
+          const s = sessionStorage.getItem(SECTION_KEY);
+          return VALID_SECTIONS.includes(s) ? s : 'dashboard';
+        } catch (_e) {
+          return 'dashboard';
+        }
+      }
+
+      let token = readStoredToken();
       let activeSection = 'dashboard';
       let cachedEnquiries = [];
       let cachedCustomers = [];
       let toastTimer = null;
+      let isLoggingOut = false;
 
       const $ = (id) => document.getElementById(id);
+
+      function resetScrollPositions() {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+        const mainEl = document.querySelector('#adminShell .main');
+        if (mainEl) mainEl.scrollTop = 0;
+        const sidebarEl = document.querySelector('#adminShell .sidebar');
+        if (sidebarEl) sidebarEl.scrollTop = 0;
+        const loginPanel = document.querySelector('#loginView .login-form-panel');
+        if (loginPanel) loginPanel.scrollTop = 0;
+        const loginShowcase = document.querySelector('#loginView .login-showcase');
+        if (loginShowcase) loginShowcase.scrollTop = 0;
+      }
+
+      function applyAuthView(authenticated) {
+        document.documentElement.dataset.auth = authenticated ? 'authenticated' : 'unauthenticated';
+        const loginView = $('loginView');
+        const adminShell = $('adminShell');
+        if (authenticated) {
+          loginView.classList.add('hidden');
+          loginView.hidden = true;
+          adminShell.classList.remove('hidden');
+          adminShell.hidden = false;
+        } else {
+          adminShell.classList.add('hidden');
+          adminShell.hidden = true;
+          loginView.classList.remove('hidden');
+          loginView.hidden = false;
+        }
+        resetScrollPositions();
+      }
 
       function startLoader() {
         const bar = $('topLoader');
@@ -1193,7 +1408,7 @@
           if (token) headers.Authorization = `Bearer ${token}`;
           const res = await fetch(`${API}${path}`, { ...options, headers });
           if (res.status === 401 || res.status === 403) {
-            performLogout();
+            performLogout({ message: 'Session expired. Please sign in again.' });
             throw new Error('Session expired. Please sign in again.');
           }
           if (res.status === 204) return null;
@@ -1208,15 +1423,18 @@
       function openLogoutDialog() { $('logoutModal').classList.remove('hidden'); }
       function closeLogoutDialog() { $('logoutModal').classList.add('hidden'); }
 
-      function performLogout() {
+      function performLogout({ message = 'Signed out' } = {}) {
+        if (isLoggingOut && !token) return;
+        isLoggingOut = true;
         closeLogoutDialog();
+        closePhotoModal();
         token = '';
-        localStorage.removeItem('tl_admin_token');
+        clearStoredAuth();
         $('loginEmail').value = 'admin@trianglelifts.com';
         $('loginPassword').value = 'Admin@1234';
-        $('adminShell').classList.add('hidden');
-        $('loginView').classList.remove('hidden');
-        showToast('Signed out');
+        applyAuthView(false);
+        if (message) showToast(message);
+        setTimeout(() => { isLoggingOut = false; }, 100);
       }
 
       function formatINR(num) {
@@ -1224,15 +1442,20 @@
       }
 
       function setSection(section) {
-        activeSection = section;
+        activeSection = VALID_SECTIONS.includes(section) ? section : 'dashboard';
+        try { sessionStorage.setItem(SECTION_KEY, activeSection); } catch (_e) {}
         const buttons = document.querySelectorAll('.nav-btn[data-section]');
+        let activeBtn = null;
         buttons.forEach((b) => {
-          const isActive = b.dataset.section === section;
+          const isActive = b.dataset.section === activeSection;
           b.classList.toggle('active', isActive);
-          if (isActive) moveNavIndicator(b);
+          if (isActive) activeBtn = b;
         });
+        if (activeBtn) {
+          requestAnimationFrame(() => moveNavIndicator(activeBtn));
+        }
         document.querySelectorAll('main section').forEach((s) => {
-          const active = s.id === `sec-${section}`;
+          const active = s.id === `sec-${activeSection}`;
           s.classList.toggle('hidden', !active);
           if (active) {
             s.style.animation = 'none';
@@ -1247,7 +1470,10 @@
           customers: 'Customers',
           renders: 'Saved AI Renders',
         };
-        $('pageTitle').textContent = titles[section] || 'Admin';
+        $('pageTitle').textContent = titles[activeSection] || 'Admin';
+        const mainEl = document.querySelector('#adminShell .main');
+        if (mainEl) mainEl.scrollTop = 0;
+        window.scrollTo(0, 0);
         loadSectionData();
       }
 
@@ -1332,7 +1558,7 @@
             renderRendersTable(data.renders);
           }
         } catch (err) {
-          showToast(err.message);
+          if (token) showToast(err.message);
         }
       }
 
@@ -1440,7 +1666,7 @@
           showToast('Stage updated — synced live to mobile app');
           loadSectionData();
         } catch (err) {
-          showToast(err.message);
+          if (token) showToast(err.message);
         }
       };
 
@@ -1478,7 +1704,7 @@
           showToast('Lift model removed');
           loadSectionData();
         } catch (err) {
-          showToast(err.message);
+          if (token) showToast(err.message);
         }
       };
 
@@ -1562,11 +1788,8 @@
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Login failed');
           token = data.token;
-          if ($('rememberSession').checked) {
-            localStorage.setItem('tl_admin_token', token);
-          }
-          $('loginView').classList.add('hidden');
-          $('adminShell').classList.remove('hidden');
+          persistToken(token, $('rememberSession').checked);
+          applyAuthView(true);
           setSection('dashboard');
           showToast('Welcome to TRIANGLE LIFTS Admin Console');
         } catch (err) {
@@ -1595,7 +1818,7 @@
           showToast('New lift model added — live in mobile app');
           loadSectionData();
         } catch (err) {
-          showToast(err.message);
+          if (token) showToast(err.message);
         }
       });
 
@@ -1613,7 +1836,7 @@
 
       $('logoutBtn').addEventListener('click', openLogoutDialog);
       $('cancelLogoutBtn').addEventListener('click', closeLogoutDialog);
-      $('confirmLogoutBtn').addEventListener('click', performLogout);
+      $('confirmLogoutBtn').addEventListener('click', () => performLogout());
       $('logoutModal').addEventListener('click', (e) => {
         if (e.target === $('logoutModal')) closeLogoutDialog();
       });
@@ -1626,11 +1849,21 @@
           closePhotoModal();
         }
       });
+      window.addEventListener('resize', () => {
+        const activeBtn = document.querySelector(`.nav-btn[data-section="${activeSection}"]`);
+        if (activeBtn) moveNavIndicator(activeBtn);
+      });
+
+      const previewImg = document.querySelector('.showcase-preview-img');
+      if (previewImg && API_ORIGIN !== window.location.origin) {
+        previewImg.src = `${API_ORIGIN}/assets/models/model_07.jpg`;
+      }
 
       if (token) {
-        $('loginView').classList.add('hidden');
-        $('adminShell').classList.remove('hidden');
-        setSection('dashboard');
+        applyAuthView(true);
+        setSection(readStoredSection());
+      } else {
+        applyAuthView(false);
       }
     </script>
   </body>
