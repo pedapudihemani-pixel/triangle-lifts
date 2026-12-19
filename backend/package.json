@@ -1,0 +1,22 @@
+{
+  "name": "triangle-lifts-backend",
+  "version": "1.0.0",
+  "description": "TRIANGLE LIFTS Mobile Application Backend API (Auth, 7-Model Catalogue, House Photo Uploads, AI Visualization Integration, Enquiries & Installation Tracking)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "sharp": "^0.35.6",
+    "swagger-ui-express": "^5.0.1"
+  }
+}

@@ -1,0 +1,43 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
+
+function createUploader(subFolder) {
+  const uploadDir = path.resolve(process.cwd(), 'uploads', subFolder);
+  fs.mkdirSync(uploadDir, { recursive: true });
+
+  const storage = multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '.jpg').toLowerCase() || '.jpg';
+      const safeExt = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext)
+        ? ext
+        : '.jpg';
+      cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${safeExt}`);
+    },
+  });
+
+  return multer({
+    storage,
+    limits: {
+      fileSize: 10 * 1024 * 1024, // 10 MB per photo
+      files: 6,
+    },
+    fileFilter: (_req, file, cb) => {
+      const mime = (file.mimetype || '').toLowerCase();
+      if (
+        mime.startsWith('image/') ||
+        mime === 'application/octet-stream'
+      ) {
+        cb(null, true);
+      } else {
+        cb(new Error('Only image files (JPEG, PNG, WebP) are allowed.'));
+      }
+    },
+  });
+}
+
+export const housePhotoUpload = createUploader('house-photos');
+export const enquiryPhotoUpload = createUploader('enquiries');
+export const modelPhotoUpload = createUploader('models');

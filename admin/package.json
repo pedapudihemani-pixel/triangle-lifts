@@ -1,0 +1,10 @@
+{
+  "name": "triangle-lifts-admin",
+  "version": "1.0.0",
+  "description": "Standalone Admin Panel web app for TRIANGLE LIFTS",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
