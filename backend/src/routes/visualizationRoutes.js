@@ -13,13 +13,6 @@ import { generateFrom360Video } from '../services/videoVisualizer.js';
 
 const router = Router();
 
-/**
- * POST /api/v1/visualizations/generate
- * Accepts one or more house photos (`house_photos`), saves them, and forwards
- * the visualization request to the configured external AI rendering provider.
- * If AI provider credentials are not configured, returns 503 AI_NOT_CONFIGURED
- * without fabricating fake AI output.
- */
 router.post(
   '/generate',
   optionalAuth,
@@ -31,15 +24,15 @@ router.post(
       const roomLabel = String(req.body.room_label || 'Foyer').trim();
 
       if (files.length === 0) {
-        return res.status(400).json({
-          error: 'Please upload at least one house photo.',
-        });
+        return res
+          .status(400)
+          .json({ error: 'Please upload at least one house photo.' });
       }
 
       const db = getDb();
-      const lift = db
-        .prepare('SELECT * FROM lift_models WHERE id = ?')
-        .get(liftModelId);
+      const lift = await db.get('SELECT * FROM lift_models WHERE id = ?', [
+        liftModelId,
+      ]);
 
       if (!lift) {
         return res.status(404).json({ error: 'Selected lift model not found.' });
@@ -54,13 +47,12 @@ router.post(
         return res.status(503).json({
           code: 'AI_NOT_CONFIGURED',
           message:
-            'House photos were uploaded successfully. Add GEMINI_API_KEY in triangle_lifts_backend/.env to generate a realistic lift placement inside your photo.',
+            'House photos were uploaded successfully. Add GEMINI_API_KEY in backend/.env to generate lift placement.',
           uploaded_photo_urls: uploadedPhotoUrls,
           lift_model_id: lift.id,
         });
       }
 
-      // 1. Preferred: Google Gemini Image Editing (places selected lift into user's photo)
       if (env.isGeminiConfigured) {
         const result = await generateWithGemini({
           housePhotoFile: files[0],
@@ -74,7 +66,6 @@ router.post(
         });
       }
 
-      // 2. Fallback: Custom External AI Provider
       const form = new FormData();
       form.append('lift_model_id', lift.id);
       form.append('lift_model_name', lift.name);
@@ -82,9 +73,7 @@ router.post(
 
       for (const file of files) {
         const buffer = fs.readFileSync(file.path);
-        const blob = new Blob([buffer], {
-          type: file.mimetype || 'image/jpeg',
-        });
+        const blob = new Blob([buffer], { type: file.mimetype || 'image/jpeg' });
         form.append('house_photos', blob, file.originalname || file.filename);
       }
 
@@ -128,12 +117,6 @@ router.post(
   },
 );
 
-/**
- * POST /api/v1/visualizations/generate-from-video
- * Accepts a ~20-second 360-degree house walkthrough video (`house_video`),
- * extracts key angles, selects the optimal spot via Gemini Vision, and returns
- * both the best extracted 360° angle and the lift installation preview.
- */
 router.post(
   '/generate-from-video',
   optionalAuth,
@@ -143,17 +126,25 @@ router.post(
       const videoFile = req.file;
       const liftModelId = String(req.body.lift_model_id || 'model_02').trim();
       const roomLabel = String(req.body.room_label || '360° Space').trim();
+      const rawStart = Number(req.body.trim_start_sec);
+      const rawEnd = Number(req.body.trim_end_sec);
+      const trimStartSec =
+        Number.isFinite(rawStart) && rawStart >= 0 ? rawStart : 0;
+      const trimEndSec =
+        Number.isFinite(rawEnd) && rawEnd > trimStartSec
+          ? Math.min(rawEnd, trimStartSec + 20)
+          : trimStartSec + 20;
 
       if (!videoFile) {
         return res.status(400).json({
-          error: 'Please record or upload a 20-second 360° house video.',
+          error: 'Please record or upload a 360° house video.',
         });
       }
 
       const db = getDb();
-      const lift = db
-        .prepare('SELECT * FROM lift_models WHERE id = ?')
-        .get(liftModelId);
+      const lift = await db.get('SELECT * FROM lift_models WHERE id = ?', [
+        liftModelId,
+      ]);
 
       if (!lift) {
         return res.status(404).json({ error: 'Selected lift model not found.' });
@@ -173,6 +164,8 @@ router.post(
         liftModel: lift,
         roomLabel,
         baseUrl,
+        trimStartSec,
+        trimEndSec,
       });
 
       return res.json(result);
@@ -190,17 +183,12 @@ router.post(
   },
 );
 
-/**
- * GET /api/v1/visualizations/renders
- * Lists saved renders for the authenticated user.
- */
-router.get('/renders', requireAuth, (req, res) => {
+router.get('/renders', requireAuth, async (req, res) => {
   const db = getDb();
-  const rows = db
-    .prepare(
-      'SELECT * FROM saved_renders WHERE user_id = ? ORDER BY created_at DESC',
-    )
-    .all(req.auth.userId);
+  const rows = await db.all(
+    'SELECT * FROM saved_renders WHERE user_id = ? ORDER BY created_at DESC',
+    [req.auth.userId],
+  );
 
   return res.json({
     renders: rows.map((row) => ({
@@ -218,20 +206,17 @@ router.get('/renders', requireAuth, (req, res) => {
   });
 });
 
-/**
- * POST /api/v1/visualizations/renders
- * Saves a visualization concept to the authenticated user's profile.
- */
-router.post('/renders', requireAuth, (req, res) => {
+router.post('/renders', requireAuth, async (req, res) => {
   const db = getDb();
-  const userExists = db
-    .prepare('SELECT id FROM users WHERE id = ?')
-    .get(req.auth.userId);
+  const userExists = await db.get('SELECT id FROM users WHERE id = ?', [
+    req.auth.userId,
+  ]);
   if (!userExists) {
     return res.status(401).json({
       error: 'Session expired. Please sign out and sign in again.',
     });
   }
+
   const id = `rnd_${crypto.randomUUID()}`;
   const createdAt = new Date().toISOString();
 
@@ -255,24 +240,25 @@ router.post('/renders', requireAuth, (req, res) => {
     });
   }
 
-  db.prepare(
+  await db.run(
     `INSERT INTO saved_renders (
       id, user_id, lift_model_id, lift_model_code, lift_model_name,
       room_label, preview_image_path, house_photo_path, fit_score_percent,
       is_ai_generated, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    req.auth.userId,
-    liftModelId,
-    liftModelCode,
-    liftModelName,
-    roomLabel,
-    previewImagePath,
-    housePhotoPath,
-    fitScorePercent,
-    isAiGenerated,
-    createdAt,
+    [
+      id,
+      req.auth.userId,
+      liftModelId,
+      liftModelCode,
+      liftModelName,
+      roomLabel,
+      previewImagePath,
+      housePhotoPath,
+      fitScorePercent,
+      isAiGenerated,
+      createdAt,
+    ],
   );
 
   return res.status(201).json({
@@ -291,14 +277,12 @@ router.post('/renders', requireAuth, (req, res) => {
   });
 });
 
-/**
- * DELETE /api/v1/visualizations/renders/:id
- */
-router.delete('/renders/:id', requireAuth, (req, res) => {
+router.delete('/renders/:id', requireAuth, async (req, res) => {
   const db = getDb();
-  const result = db
-    .prepare('DELETE FROM saved_renders WHERE id = ? AND user_id = ?')
-    .run(req.params.id, req.auth.userId);
+  const result = await db.run(
+    'DELETE FROM saved_renders WHERE id = ? AND user_id = ?',
+    [req.params.id, req.auth.userId],
+  );
 
   if (result.changes === 0) {
     return res.status(404).json({ error: 'Saved render not found.' });

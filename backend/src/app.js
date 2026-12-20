@@ -1,10 +1,9 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
-import { initDatabase } from './db/database.js';
+import { getDb, initDatabase } from './db/database.js';
 import { openApiSpec } from './docs/openapi.js';
 import adminRoutes from './routes/adminRoutes.js';
 import authRoutes from './routes/authRoutes.js';
@@ -12,60 +11,22 @@ import enquiryRoutes from './routes/enquiryRoutes.js';
 import liftRoutes from './routes/liftRoutes.js';
 import visualizationRoutes from './routes/visualizationRoutes.js';
 
-export function createApp({ dbPath } = {}) {
-  initDatabase(dbPath);
+export async function createApp({ dbPath } = {}) {
+  await initDatabase(dbPath);
 
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true }));
 
-  const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const backendRoot = path.resolve(__dirname, '..');
-
-  // Static assets for lift models and uploaded photos
   app.use(
     '/assets/models',
-    express.static(path.join(backendRoot, 'public', 'models')),
+    express.static(path.resolve(process.cwd(), 'public', 'models')),
   );
   app.use(
     '/uploads',
-    express.static(path.join(backendRoot, 'uploads')),
+    express.static(path.resolve(process.cwd(), 'uploads')),
   );
-
-  // Admin Panel UI (disable HTML caching so UI updates show immediately)
-  const adminPublicDir = path.resolve(backendRoot, '..', 'admin', 'public');
-  const adminIndexPath = path.join(adminPublicDir, 'index.html');
-  const sendAdminHtml = (_req, res) => {
-    res.setHeader(
-      'Cache-Control',
-      'no-store, no-cache, must-revalidate, proxy-revalidate',
-    );
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-    res.sendFile(adminIndexPath);
-  };
-
-  app.get(['/admin', '/admin/', '/admin/index.html'], sendAdminHtml);
-  app.use(
-    '/admin',
-    express.static(adminPublicDir, {
-      index: false,
-      etag: false,
-      lastModified: false,
-      setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) {
-          res.setHeader(
-            'Cache-Control',
-            'no-store, no-cache, must-revalidate, proxy-revalidate',
-          );
-          res.setHeader('Pragma', 'no-cache');
-          res.setHeader('Expires', '0');
-        }
-      },
-    }),
-  );
-  app.get('/admin/*', sendAdminHtml);
 
   // Swagger UI (clean: no topbar, no Servers dropdown, no schema clutter)
   app.use(
@@ -87,6 +48,7 @@ export function createApp({ dbPath } = {}) {
     res.json({
       status: 'ok',
       service: 'triangle-lifts-backend',
+      database: getDb().dialect,
       aiConfigured: env.isAiProviderConfigured,
       timestamp: new Date().toISOString(),
     });
@@ -98,7 +60,6 @@ export function createApp({ dbPath } = {}) {
   app.use('/api/v1/enquiries', enquiryRoutes);
   app.use('/api/v1/admin', adminRoutes);
 
-  // Global error handler
   app.use((err, _req, res, _next) => {
     const status = err.name === 'MulterError' ? 400 : err.status || 500;
     res.status(status).json({

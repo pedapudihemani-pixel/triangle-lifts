@@ -8,6 +8,12 @@ export const env = {
   jwtSecret:
     process.env.JWT_SECRET || 'triangle-lifts-dev-jwt-secret-key-2026',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '30d',
+  dbType: (process.env.DB_TYPE || 'sqlite').trim().toLowerCase(),
+  dbHost: (process.env.DB_HOST || '127.0.0.1').trim(),
+  dbPort: Number(process.env.DB_PORT || 3306),
+  dbUsername: (process.env.DB_USERNAME || 'root').trim(),
+  dbPassword: process.env.DB_PASSWORD || '',
+  dbDatabase: (process.env.DB_DATABASE || 'triangle_lifts').trim(),
   adminEmail: (process.env.ADMIN_EMAIL || 'admin@trianglelifts.com')
     .trim()
     .toLowerCase(),

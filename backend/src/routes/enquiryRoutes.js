@@ -42,26 +42,24 @@ function serializeEnquiry(row) {
   };
 }
 
-router.get('/', optionalAuth, (req, res) => {
+router.get('/', optionalAuth, async (req, res) => {
   const db = getDb();
   if (!req.auth?.userId) {
     return res.json({ enquiries: [] });
   }
 
-  const rows = db
-    .prepare('SELECT * FROM enquiries WHERE user_id = ? ORDER BY created_at DESC')
-    .all(req.auth.userId);
-
-  return res.json({
-    enquiries: rows.map(serializeEnquiry),
-  });
+  const rows = await db.all(
+    'SELECT * FROM enquiries WHERE user_id = ? ORDER BY created_at DESC',
+    [req.auth.userId],
+  );
+  return res.json({ enquiries: rows.map(serializeEnquiry) });
 });
 
 router.post(
   '/',
   optionalAuth,
   enquiryPhotoUpload.array('house_photos', 6),
-  (req, res) => {
+  async (req, res) => {
     try {
       const db = getDb();
       const liftModelId = String(
@@ -88,9 +86,9 @@ router.post(
         });
       }
 
-      const lift = db
-        .prepare('SELECT * FROM lift_models WHERE id = ?')
-        .get(liftModelId);
+      const lift = await db.get('SELECT * FROM lift_models WHERE id = ?', [
+        liftModelId,
+      ]);
       if (!lift) {
         return res.status(404).json({ error: 'Lift model not found.' });
       }
@@ -162,56 +160,53 @@ router.post(
         },
       ];
 
-      const validUserId = req.auth?.userId
-        ? db.prepare('SELECT id FROM users WHERE id = ?').get(req.auth.userId)
-          ?.id || null
+      const validUser = req.auth?.userId
+        ? await db.get('SELECT id FROM users WHERE id = ?', [req.auth.userId])
         : null;
 
-      db.prepare(
+      await db.run(
         `INSERT INTO enquiries (
           id, reference_code, user_id, lift_model_id, lift_model_name,
           customer_name, mobile, address_summary, floors_label, status_label,
           preferred_survey_date, notes, validity_days, milestones_json,
           quotation_items_json, attached_photo_paths_json, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        referenceCode,
-        validUserId,
-        lift.id,
-        lift.name,
-        customerName,
-        mobile,
-        addressSummary,
-        floorsLabel,
-        'Site Survey',
-        validSurveyDate.toISOString(),
-        notes,
-        30,
-        JSON.stringify(milestones),
-        JSON.stringify(quotationItems),
-        JSON.stringify(attachedPhotoUrls),
-        now.toISOString(),
+        [
+          id,
+          referenceCode,
+          validUser?.id || null,
+          lift.id,
+          lift.name,
+          customerName,
+          mobile,
+          addressSummary,
+          floorsLabel,
+          'Site Survey',
+          validSurveyDate.toISOString(),
+          notes,
+          30,
+          JSON.stringify(milestones),
+          JSON.stringify(quotationItems),
+          JSON.stringify(attachedPhotoUrls),
+          now.toISOString(),
+        ],
       );
 
-      const created = db.prepare('SELECT * FROM enquiries WHERE id = ?').get(id);
-      return res.status(201).json({
-        enquiry: serializeEnquiry(created),
-      });
+      const created = await db.get('SELECT * FROM enquiries WHERE id = ?', [id]);
+      return res.status(201).json({ enquiry: serializeEnquiry(created) });
     } catch (err) {
-      return res.status(500).json({
-        error: `Could not create enquiry: ${err.message}`,
-      });
+      return res
+        .status(500)
+        .json({ error: `Could not create enquiry: ${err.message}` });
     }
   },
 );
 
-router.get('/:id', optionalAuth, (req, res) => {
+router.get('/:id', optionalAuth, async (req, res) => {
   const db = getDb();
-  const row = db
-    .prepare('SELECT * FROM enquiries WHERE id = ?')
-    .get(req.params.id);
-
+  const row = await db.get('SELECT * FROM enquiries WHERE id = ?', [
+    req.params.id,
+  ]);
   if (!row) {
     return res.status(404).json({ error: 'Enquiry not found.' });
   }

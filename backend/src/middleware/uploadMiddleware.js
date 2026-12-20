@@ -60,7 +60,7 @@ function createVideoUploader(subFolder) {
   return multer({
     storage,
     limits: {
-      fileSize: 45 * 1024 * 1024, // 45 MB max for ~20s 360° video
+      fileSize: 150 * 1024 * 1024, // 150 MB max (backend trims any video to selected 20s clip)
       files: 1,
     },
     fileFilter: (_req, file, cb) => {

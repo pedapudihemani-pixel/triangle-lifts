@@ -14,7 +14,9 @@ function serializeLift(row, baseUrl) {
     heroBadge: row.hero_badge,
     shortDescription: row.short_description,
     detailedDescription: row.detailed_description,
-    imageUrl: `${baseUrl}${row.image_path}`,
+    imageUrl: row.image_path.startsWith('http')
+      ? row.image_path
+      : `${baseUrl}${row.image_path}`,
     widthMm: row.width_mm,
     depthMm: row.depth_mm,
     isCylindrical: Boolean(row.is_cylindrical),
@@ -31,35 +33,37 @@ function serializeLift(row, baseUrl) {
   };
 }
 
-router.get('/', (req, res) => {
-  const db = getDb();
-  const baseUrl = `${req.protocol}://${req.get('host')}`;
-  const category = String(req.query.category || 'all').trim();
+router.get('/', async (req, res) => {
+  try {
+    const db = getDb();
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const category = String(req.query.category || 'all').trim();
 
-  const rows = db
-    .prepare('SELECT * FROM lift_models ORDER BY model_number ASC')
-    .all();
-
-  const items = rows
-    .map((row) => serializeLift(row, baseUrl))
-    .filter(
-      (item) => category === 'all' || item.categories.includes(category),
+    const rows = await db.all(
+      'SELECT * FROM lift_models ORDER BY model_number ASC',
     );
 
-  return res.json({ count: items.length, lifts: items });
+    const items = rows
+      .map((row) => serializeLift(row, baseUrl))
+      .filter(
+        (item) => category === 'all' || item.categories.includes(category),
+      );
+
+    return res.json({ count: items.length, lifts: items });
+  } catch (err) {
+    return res.status(500).json({ error: `Failed to fetch lifts: ${err.message}` });
+  }
 });
 
-router.get('/:id', (req, res) => {
+router.get('/:id', async (req, res) => {
   const db = getDb();
   const baseUrl = `${req.protocol}://${req.get('host')}`;
-  const row = db
-    .prepare('SELECT * FROM lift_models WHERE id = ?')
-    .get(req.params.id);
-
+  const row = await db.get('SELECT * FROM lift_models WHERE id = ?', [
+    req.params.id,
+  ]);
   if (!row) {
     return res.status(404).json({ error: 'Lift model not found.' });
   }
-
   return res.json({ lift: serializeLift(row, baseUrl) });
 });
 

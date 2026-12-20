@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createApp } from '../src/app.js';
 
 test('TRIANGLE LIFTS Backend end-to-end mobile API flow', async () => {
-  const app = createApp({ dbPath: ':memory:' });
+  const app = await createApp({ dbPath: ':memory:' });
   const server = app.listen(0);
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}/api/v1`;

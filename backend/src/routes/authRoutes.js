@@ -5,6 +5,7 @@ import { getDb } from '../db/database.js';
 import { requireAuth, signUserToken } from '../middleware/authMiddleware.js';
 
 const router = Router();
+const resetCodes = new Map();
 
 function serializeUser(row) {
   return {
@@ -38,9 +39,10 @@ router.post('/register', async (req, res) => {
     }
 
     const db = getDb();
-    const existing = db
-      .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
-      .get(email);
+    const existing = await db.get(
+      'SELECT id FROM users WHERE LOWER(email) = ?',
+      [email],
+    );
 
     if (existing) {
       return res.status(409).json({
@@ -52,14 +54,15 @@ router.post('/register', async (req, res) => {
     const id = `usr_${crypto.randomUUID()}`;
     const createdAt = new Date().toISOString();
 
-    db.prepare(
+    await db.run(
       `INSERT INTO users (
-        id, full_name, email, mobile, city, residence_type,
+        id, full_name, email, mobile, city, residence_type, role,
         password_hash, site_survey_alerts, use_metric_dimensions, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`,
-    ).run(id, fullName, email, mobile, city, 'Residential Villa', passwordHash, createdAt);
+      ) VALUES (?, ?, ?, ?, ?, ?, 'customer', ?, 1, 1, ?)`,
+      [id, fullName, email, mobile, city, 'Residential Villa', passwordHash, createdAt],
+    );
 
-    const created = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    const created = await db.get('SELECT * FROM users WHERE id = ?', [id]);
     const token = signUserToken(created);
 
     return res.status(201).json({
@@ -73,9 +76,7 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const identifier = String(
-      req.body.identifier || req.body.email || '',
-    ).trim();
+    const identifier = String(req.body.identifier || req.body.email || '').trim();
     const password = String(req.body.password || '');
 
     if (!identifier || !password) {
@@ -85,11 +86,10 @@ router.post('/login', async (req, res) => {
     }
 
     const db = getDb();
-    const user = db
-      .prepare(
-        'SELECT * FROM users WHERE LOWER(email) = LOWER(?) OR mobile = ? LIMIT 1',
-      )
-      .get(identifier, identifier);
+    const user = await db.get(
+      'SELECT * FROM users WHERE LOWER(email) = LOWER(?) OR mobile = ? LIMIT 1',
+      [identifier, identifier],
+    );
 
     if (!user) {
       return res.status(401).json({
@@ -114,22 +114,20 @@ router.post('/login', async (req, res) => {
   }
 });
 
-router.get('/me', requireAuth, (req, res) => {
+router.get('/me', requireAuth, async (req, res) => {
   const db = getDb();
-  const user = db
-    .prepare('SELECT * FROM users WHERE id = ?')
-    .get(req.auth.userId);
+  const user = await db.get('SELECT * FROM users WHERE id = ?', [req.auth.userId]);
   if (!user) {
     return res.status(404).json({ error: 'User account not found.' });
   }
   return res.json({ user: serializeUser(user) });
 });
 
-router.patch('/preferences', requireAuth, (req, res) => {
+router.patch('/preferences', requireAuth, async (req, res) => {
   const db = getDb();
-  const existing = db
-    .prepare('SELECT * FROM users WHERE id = ?')
-    .get(req.auth.userId);
+  const existing = await db.get('SELECT * FROM users WHERE id = ?', [
+    req.auth.userId,
+  ]);
   if (!existing) {
     return res.status(404).json({ error: 'User account not found.' });
   }
@@ -148,31 +146,19 @@ router.patch('/preferences', requireAuth, (req, res) => {
         : 0
       : existing.use_metric_dimensions;
 
-  db.prepare(
-    `UPDATE users
-     SET site_survey_alerts = ?, use_metric_dimensions = ?
-     WHERE id = ?`,
-  ).run(siteSurveyAlerts, useMetricDimensions, req.auth.userId);
+  await db.run(
+    `UPDATE users SET site_survey_alerts = ?, use_metric_dimensions = ? WHERE id = ?`,
+    [siteSurveyAlerts, useMetricDimensions, req.auth.userId],
+  );
 
-  const updated = db
-    .prepare('SELECT * FROM users WHERE id = ?')
-    .get(req.auth.userId);
-
+  const updated = await db.get('SELECT * FROM users WHERE id = ?', [
+    req.auth.userId,
+  ]);
   return res.json({ user: serializeUser(updated) });
 });
 
-// In-memory short-lived reset codes (15 min expiry)
-const resetCodes = new Map();
-
-/**
- * POST /api/v1/auth/forgot-password
- * Verifies the user exists in SQLite and issues a 6-digit recovery code.
- */
-router.post('/forgot-password', (req, res) => {
-  const identifier = String(
-    req.body.identifier || req.body.email || '',
-  ).trim();
-
+router.post('/forgot-password', async (req, res) => {
+  const identifier = String(req.body.identifier || req.body.email || '').trim();
   if (!identifier) {
     return res
       .status(400)
@@ -180,11 +166,10 @@ router.post('/forgot-password', (req, res) => {
   }
 
   const db = getDb();
-  const user = db
-    .prepare(
-      'SELECT id, email, full_name FROM users WHERE LOWER(email) = LOWER(?) OR mobile = ? LIMIT 1',
-    )
-    .get(identifier, identifier);
+  const user = await db.get(
+    'SELECT id, email, full_name FROM users WHERE LOWER(email) = LOWER(?) OR mobile = ? LIMIT 1',
+    [identifier, identifier],
+  );
 
   if (!user) {
     return res.status(404).json({
@@ -193,10 +178,7 @@ router.post('/forgot-password', (req, res) => {
   }
 
   const code = String(100000 + Math.floor(Math.random() * 900000));
-  resetCodes.set(user.id, {
-    code,
-    expiresAt: Date.now() + 15 * 60 * 1000,
-  });
+  resetCodes.set(user.id, { code, expiresAt: Date.now() + 15 * 60 * 1000 });
 
   return res.json({
     message: `Verification code generated for ${user.email}.`,
@@ -205,15 +187,9 @@ router.post('/forgot-password', (req, res) => {
   });
 });
 
-/**
- * POST /api/v1/auth/reset-password
- * Verifies the 6-digit code and updates the user's bcrypt password hash in SQLite.
- */
 router.post('/reset-password', async (req, res) => {
   try {
-    const identifier = String(
-      req.body.identifier || req.body.email || '',
-    ).trim();
+    const identifier = String(req.body.identifier || req.body.email || '').trim();
     const code = String(req.body.code || '').trim();
     const newPassword = String(req.body.newPassword || req.body.password || '');
 
@@ -225,11 +201,10 @@ router.post('/reset-password', async (req, res) => {
     }
 
     const db = getDb();
-    const user = db
-      .prepare(
-        'SELECT id, email FROM users WHERE LOWER(email) = LOWER(?) OR mobile = ? LIMIT 1',
-      )
-      .get(identifier, identifier);
+    const user = await db.get(
+      'SELECT id, email FROM users WHERE LOWER(email) = LOWER(?) OR mobile = ? LIMIT 1',
+      [identifier, identifier],
+    );
 
     if (!user) {
       return res.status(404).json({ error: 'Account not found.' });
@@ -243,10 +218,10 @@ router.post('/reset-password', async (req, res) => {
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
+    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [
       passwordHash,
       user.id,
-    );
+    ]);
     resetCodes.delete(user.id);
 
     return res.json({

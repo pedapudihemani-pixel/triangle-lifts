@@ -22,10 +22,11 @@ function formatSecondsLabel(seconds) {
 }
 
 /**
- * Extracts up to 6 evenly spaced key frames from the first 20 seconds of a
- * 360-degree house walkthrough video using ffmpeg-static.
+ * Extracts up to 6 evenly spaced key frames from the user-selected 20-second
+ * window [trimStartSec, trimEndSec] of a 360-degree house walkthrough video
+ * using ffmpeg-static.
  */
-async function extractKeyFrames(videoPath) {
+async function extractKeyFrames(videoPath, trimStartSec = 0, trimEndSec = 20) {
   const framesDir = path.resolve(
     process.cwd(),
     'uploads',
@@ -37,17 +38,28 @@ async function extractKeyFrames(videoPath) {
   const outPattern = path.join(framesDir, 'frame_%02d.jpg');
   const binary = ffmpegPath || 'ffmpeg';
 
-  // Extract 1 frame every ~3 seconds up to 20 seconds (max 6 frames)
+  const safeStart = Math.max(0, Number(trimStartSec) || 0);
+  const clipDuration = clamp(
+    (Number(trimEndSec) || safeStart + 20) - safeStart,
+    1,
+    20,
+  );
+  const stepSeconds = Math.max(1, clipDuration / 6);
+  const fpsFilter = `fps=1/${stepSeconds.toFixed(2)},scale=1080:-2`;
+
+  // Fast input seek (-ss before -i) and strict 20-second clip cap (-t)
   await execFileAsync(binary, [
     '-hide_banner',
     '-loglevel',
     'error',
+    '-ss',
+    safeStart.toFixed(2),
     '-i',
     videoPath,
     '-t',
-    '20',
+    clipDuration.toFixed(2),
     '-vf',
-    'fps=1/3,scale=1080:-2',
+    fpsFilter,
     '-frames:v',
     '6',
     '-q:v',
@@ -63,16 +75,18 @@ async function extractKeyFrames(videoPath) {
       fileName: f,
       fullPath: path.join(framesDir, f),
       relativeFolder: path.basename(framesDir),
-      approxSeconds: idx * 3 + 1,
+      approxSeconds: Math.round(safeStart + idx * stepSeconds + 1),
     }));
 
-  // Fallback for very short (<3s) videos: grab the first frame
+  // Fallback for very short (<3s) clips: grab the frame at safeStart
   if (files.length === 0) {
     const singleOut = path.join(framesDir, 'frame_01.jpg');
     await execFileAsync(binary, [
       '-hide_banner',
       '-loglevel',
       'error',
+      '-ss',
+      safeStart.toFixed(2),
       '-i',
       videoPath,
       '-frames:v',
@@ -89,7 +103,7 @@ async function extractKeyFrames(videoPath) {
           fileName: 'frame_01.jpg',
           fullPath: singleOut,
           relativeFolder: path.basename(framesDir),
-          approxSeconds: 1,
+          approxSeconds: Math.round(safeStart + 1),
         },
       ];
     }
@@ -188,8 +202,14 @@ export async function generateFrom360Video({
   liftModel,
   roomLabel,
   baseUrl,
+  trimStartSec = 0,
+  trimEndSec = 20,
 }) {
-  const frames = await extractKeyFrames(videoFile.path);
+  const frames = await extractKeyFrames(
+    videoFile.path,
+    trimStartSec,
+    trimEndSec,
+  );
   if (frames.length === 0) {
     throw new Error(
       'Could not extract frames from the uploaded video. Please upload a valid MP4 or MOV video (max 20 seconds).',

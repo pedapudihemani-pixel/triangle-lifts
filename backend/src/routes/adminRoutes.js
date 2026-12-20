@@ -33,9 +33,6 @@ function formatShortDate(date) {
   return `${months[date.getMonth()]} ${date.getDate()}`;
 }
 
-/**
- * POST /api/v1/admin/login
- */
 router.post('/login', async (req, res) => {
   try {
     const email = String(req.body.email || '').trim().toLowerCase();
@@ -46,9 +43,10 @@ router.post('/login', async (req, res) => {
     }
 
     const db = getDb();
-    const admin = db
-      .prepare("SELECT * FROM users WHERE LOWER(email) = ? AND role = 'admin' LIMIT 1")
-      .get(email);
+    const admin = await db.get(
+      "SELECT * FROM users WHERE LOWER(email) = ? AND role = 'admin' LIMIT 1",
+      [email],
+    );
 
     if (!admin) {
       return res.status(401).json({ error: 'Invalid admin credentials.' });
@@ -74,44 +72,35 @@ router.post('/login', async (req, res) => {
   }
 });
 
-/**
- * GET /api/v1/admin/dashboard
- */
-router.get('/dashboard', requireAdmin, (_req, res) => {
+router.get('/dashboard', requireAdmin, async (_req, res) => {
   const db = getDb();
-  const totalCustomers = db
-    .prepare("SELECT COUNT(*) as c FROM users WHERE role = 'customer'")
-    .get().c;
-  const totalLifts = db.prepare('SELECT COUNT(*) as c FROM lift_models').get().c;
-  const totalEnquiries = db.prepare('SELECT COUNT(*) as c FROM enquiries').get().c;
-  const activeSurveys = db
-    .prepare("SELECT COUNT(*) as c FROM enquiries WHERE status_label != 'Completed'")
-    .get().c;
-  const totalRenders = db
-    .prepare('SELECT COUNT(*) as c FROM saved_renders')
-    .get().c;
+  const [customers, lifts, enquiries, surveys, renders] = await Promise.all([
+    db.get("SELECT COUNT(*) as c FROM users WHERE role = 'customer'"),
+    db.get('SELECT COUNT(*) as c FROM lift_models'),
+    db.get('SELECT COUNT(*) as c FROM enquiries'),
+    db.get("SELECT COUNT(*) as c FROM enquiries WHERE status_label != 'Completed'"),
+    db.get('SELECT COUNT(*) as c FROM saved_renders'),
+  ]);
 
   return res.json({
     metrics: {
-      totalCustomers,
-      totalLifts,
-      totalEnquiries,
-      activeSurveys,
-      totalRenders,
+      totalCustomers: Number(customers?.c || 0),
+      totalLifts: Number(lifts?.c || 0),
+      totalEnquiries: Number(enquiries?.c || 0),
+      activeSurveys: Number(surveys?.c || 0),
+      totalRenders: Number(renders?.c || 0),
       aiConfigured: env.isAiProviderConfigured,
+      dbDialect: db.dialect,
     },
   });
 });
 
-/**
- * GET /api/v1/admin/lifts
- */
-router.get('/lifts', requireAdmin, (req, res) => {
+router.get('/lifts', requireAdmin, async (req, res) => {
   const db = getDb();
   const baseUrl = `${req.protocol}://${req.get('host')}`;
-  const rows = db
-    .prepare('SELECT * FROM lift_models ORDER BY model_number ASC')
-    .all();
+  const rows = await db.all(
+    'SELECT * FROM lift_models ORDER BY model_number ASC',
+  );
 
   return res.json({
     lifts: rows.map((row) => ({
@@ -124,31 +113,38 @@ router.get('/lifts', requireAdmin, (req, res) => {
   });
 });
 
-/**
- * POST /api/v1/admin/lifts
- */
 router.post(
   '/lifts',
   requireAdmin,
   modelPhotoUpload.single('image'),
-  (req, res) => {
+  async (req, res) => {
     try {
       const db = getDb();
-      const maxNumRow = db
-        .prepare('SELECT COALESCE(MAX(model_number), 0) as maxNum FROM lift_models')
-        .get();
-      const modelNumber = Number(req.body.model_number || maxNumRow.maxNum + 1);
+      const maxNumRow = await db.get(
+        'SELECT COALESCE(MAX(model_number), 0) as maxNum FROM lift_models',
+      );
+      const modelNumber = Number(
+        req.body.model_number || Number(maxNumRow?.maxNum || 0) + 1,
+      );
       const id = `model_${String(modelNumber).padStart(2, '0')}_${crypto.randomBytes(2).toString('hex')}`;
 
       const name = String(req.body.name || '').trim();
-      const shortName = String(req.body.short_name || name.split(' ')[0] || 'Lift').trim();
-      const categoryTag = String(req.body.category_tag || 'RESIDENTIAL').trim().toUpperCase();
-      const heroBadge = String(req.body.hero_badge || 'ARCHITECTURAL').trim().toUpperCase();
+      const shortName = String(
+        req.body.short_name || name.split(' ')[0] || 'Lift',
+      ).trim();
+      const categoryTag = String(req.body.category_tag || 'RESIDENTIAL')
+        .trim()
+        .toUpperCase();
+      const heroBadge = String(req.body.hero_badge || 'ARCHITECTURAL')
+        .trim()
+        .toUpperCase();
       const shortDescription = String(req.body.short_description || '').trim();
       const detailedDescription = String(
         req.body.detailed_description || shortDescription,
       ).trim();
-      const finishSummary = String(req.body.finish_summary || 'Glass & Metal').trim();
+      const finishSummary = String(
+        req.body.finish_summary || 'Glass & Metal',
+      ).trim();
 
       if (!name || !shortDescription) {
         return res.status(400).json({
@@ -166,7 +162,7 @@ router.post(
         ? `/uploads/models/${req.file.filename}`
         : String(req.body.image_path || '/assets/models/model_01.jpg').trim();
 
-      db.prepare(
+      await db.run(
         `INSERT INTO lift_models (
           id, model_number, name, short_name, category_tag, categories_json,
           hero_badge, short_description, detailed_description, image_path,
@@ -175,134 +171,61 @@ router.post(
           finish_summary, base_unit_price_inr, shaft_estimate_inr,
           installation_estimate_inr
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        modelNumber,
-        name,
-        shortName,
-        categoryTag,
-        JSON.stringify(rawCategories),
-        heroBadge,
-        shortDescription,
-        detailedDescription,
-        imagePath,
-        Number(req.body.width_mm || 1100),
-        Number(req.body.depth_mm || 1200),
-        req.body.is_cylindrical === 'true' || req.body.is_cylindrical === true ? 1 : 0,
-        Number(req.body.load_capacity_kg || 400),
-        Number(req.body.passenger_capacity || 4),
-        Number(req.body.pit_requirement_mm || 0),
-        String(req.body.pit_label || 'Pitless Option').trim(),
-        Number(req.body.max_floors || 4),
-        Number(req.body.max_travel_meters || 14),
-        finishSummary,
-        Number(req.body.base_unit_price_inr || 1200000),
-        Number(req.body.shaft_estimate_inr || 220000),
-        Number(req.body.installation_estimate_inr || 85000),
+        [
+          id,
+          modelNumber,
+          name,
+          shortName,
+          categoryTag,
+          JSON.stringify(rawCategories),
+          heroBadge,
+          shortDescription,
+          detailedDescription,
+          imagePath,
+          Number(req.body.width_mm || 1100),
+          Number(req.body.depth_mm || 1200),
+          req.body.is_cylindrical === 'true' || req.body.is_cylindrical === true
+            ? 1
+            : 0,
+          Number(req.body.load_capacity_kg || 400),
+          Number(req.body.passenger_capacity || 4),
+          Number(req.body.pit_requirement_mm || 0),
+          String(req.body.pit_label || 'Pitless Option').trim(),
+          Number(req.body.max_floors || 4),
+          Number(req.body.max_travel_meters || 14),
+          finishSummary,
+          Number(req.body.base_unit_price_inr || 1200000),
+          Number(req.body.shaft_estimate_inr || 220000),
+          Number(req.body.installation_estimate_inr || 85000),
+        ],
       );
 
-      const created = db.prepare('SELECT * FROM lift_models WHERE id = ?').get(id);
+      const created = await db.get('SELECT * FROM lift_models WHERE id = ?', [
+        id,
+      ]);
       return res.status(201).json({ lift: created });
     } catch (err) {
-      return res.status(500).json({ error: `Could not add lift model: ${err.message}` });
+      return res
+        .status(500)
+        .json({ error: `Could not add lift model: ${err.message}` });
     }
   },
 );
 
-/**
- * PUT /api/v1/admin/lifts/:id
- */
-router.put(
-  '/lifts/:id',
-  requireAdmin,
-  modelPhotoUpload.single('image'),
-  (req, res) => {
-    try {
-      const db = getDb();
-      const existing = db
-        .prepare('SELECT * FROM lift_models WHERE id = ?')
-        .get(req.params.id);
-      if (!existing) {
-        return res.status(404).json({ error: 'Lift model not found.' });
-      }
-
-      const imagePath = req.file
-        ? `/uploads/models/${req.file.filename}`
-        : existing.image_path;
-
-      const rawCategories = req.body.categories
-        ? String(req.body.categories)
-            .split(',')
-            .map((c) => c.trim())
-            .filter(Boolean)
-        : JSON.parse(existing.categories_json);
-      if (!rawCategories.includes('all')) rawCategories.unshift('all');
-
-      db.prepare(
-        `UPDATE lift_models SET
-          name = ?, short_name = ?, category_tag = ?, categories_json = ?,
-          hero_badge = ?, short_description = ?, detailed_description = ?,
-          image_path = ?, width_mm = ?, depth_mm = ?, load_capacity_kg = ?,
-          passenger_capacity = ?, pit_requirement_mm = ?, pit_label = ?,
-          max_floors = ?, max_travel_meters = ?, finish_summary = ?,
-          base_unit_price_inr = ?, shaft_estimate_inr = ?, installation_estimate_inr = ?
-         WHERE id = ?`,
-      ).run(
-        String(req.body.name || existing.name).trim(),
-        String(req.body.short_name || existing.short_name).trim(),
-        String(req.body.category_tag || existing.category_tag).trim().toUpperCase(),
-        JSON.stringify(rawCategories),
-        String(req.body.hero_badge || existing.hero_badge).trim().toUpperCase(),
-        String(req.body.short_description || existing.short_description).trim(),
-        String(req.body.detailed_description || existing.detailed_description).trim(),
-        imagePath,
-        Number(req.body.width_mm ?? existing.width_mm),
-        Number(req.body.depth_mm ?? existing.depth_mm),
-        Number(req.body.load_capacity_kg ?? existing.load_capacity_kg),
-        Number(req.body.passenger_capacity ?? existing.passenger_capacity),
-        Number(req.body.pit_requirement_mm ?? existing.pit_requirement_mm),
-        String(req.body.pit_label || existing.pit_label).trim(),
-        Number(req.body.max_floors ?? existing.max_floors),
-        Number(req.body.max_travel_meters ?? existing.max_travel_meters),
-        String(req.body.finish_summary || existing.finish_summary).trim(),
-        Number(req.body.base_unit_price_inr ?? existing.base_unit_price_inr),
-        Number(req.body.shaft_estimate_inr ?? existing.shaft_estimate_inr),
-        Number(req.body.installation_estimate_inr ?? existing.installation_estimate_inr),
-        req.params.id,
-      );
-
-      const updated = db
-        .prepare('SELECT * FROM lift_models WHERE id = ?')
-        .get(req.params.id);
-      return res.json({ lift: updated });
-    } catch (err) {
-      return res.status(500).json({ error: `Could not update lift: ${err.message}` });
-    }
-  },
-);
-
-/**
- * DELETE /api/v1/admin/lifts/:id
- */
-router.delete('/lifts/:id', requireAdmin, (req, res) => {
+router.delete('/lifts/:id', requireAdmin, async (req, res) => {
   const db = getDb();
-  const result = db
-    .prepare('DELETE FROM lift_models WHERE id = ?')
-    .run(req.params.id);
+  const result = await db.run('DELETE FROM lift_models WHERE id = ?', [
+    req.params.id,
+  ]);
   if (result.changes === 0) {
     return res.status(404).json({ error: 'Lift model not found.' });
   }
   return res.status(204).send();
 });
 
-/**
- * GET /api/v1/admin/enquiries
- */
-router.get('/enquiries', requireAdmin, (_req, res) => {
+router.get('/enquiries', requireAdmin, async (_req, res) => {
   const db = getDb();
-  const rows = db
-    .prepare('SELECT * FROM enquiries ORDER BY created_at DESC')
-    .all();
+  const rows = await db.all('SELECT * FROM enquiries ORDER BY created_at DESC');
 
   return res.json({
     enquiries: rows.map((row) => ({
@@ -326,15 +249,11 @@ router.get('/enquiries', requireAdmin, (_req, res) => {
   });
 });
 
-/**
- * PATCH /api/v1/admin/enquiries/:id
- * Updates active installation milestone step (1..6) and/or quotation amounts.
- */
-router.patch('/enquiries/:id', requireAdmin, (req, res) => {
+router.patch('/enquiries/:id', requireAdmin, async (req, res) => {
   const db = getDb();
-  const existing = db
-    .prepare('SELECT * FROM enquiries WHERE id = ?')
-    .get(req.params.id);
+  const existing = await db.get('SELECT * FROM enquiries WHERE id = ?', [
+    req.params.id,
+  ]);
   if (!existing) {
     return res.status(404).json({ error: 'Enquiry not found.' });
   }
@@ -363,27 +282,29 @@ router.patch('/enquiries/:id', requireAdmin, (req, res) => {
   }
 
   let quotationItems = JSON.parse(existing.quotation_items_json);
-  if (Array.isArray(req.body.quotationItems) && req.body.quotationItems.length > 0) {
+  if (
+    Array.isArray(req.body.quotationItems) &&
+    req.body.quotationItems.length > 0
+  ) {
     quotationItems = req.body.quotationItems.map((item) => ({
       label: String(item.label || '').trim(),
       amountInr: Number(item.amountInr || 0),
     }));
   }
 
-  db.prepare(
-    `UPDATE enquiries
-     SET status_label = ?, milestones_json = ?, quotation_items_json = ?
-     WHERE id = ?`,
-  ).run(
-    statusLabel,
-    JSON.stringify(milestones),
-    JSON.stringify(quotationItems),
-    req.params.id,
+  await db.run(
+    `UPDATE enquiries SET status_label = ?, milestones_json = ?, quotation_items_json = ? WHERE id = ?`,
+    [
+      statusLabel,
+      JSON.stringify(milestones),
+      JSON.stringify(quotationItems),
+      req.params.id,
+    ],
   );
 
-  const updated = db
-    .prepare('SELECT * FROM enquiries WHERE id = ?')
-    .get(req.params.id);
+  const updated = await db.get('SELECT * FROM enquiries WHERE id = ?', [
+    req.params.id,
+  ]);
 
   return res.json({
     enquiry: {
@@ -396,38 +317,28 @@ router.patch('/enquiries/:id', requireAdmin, (req, res) => {
   });
 });
 
-/**
- * GET /api/v1/admin/users
- */
-router.get('/users', requireAdmin, (_req, res) => {
+router.get('/users', requireAdmin, async (_req, res) => {
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT u.id, u.full_name, u.email, u.mobile, u.city, u.residence_type, u.created_at,
-              (SELECT COUNT(*) FROM enquiries e WHERE e.user_id = u.id) as enquiry_count,
-              (SELECT COUNT(*) FROM saved_renders r WHERE r.user_id = u.id) as render_count
-       FROM users u
-       WHERE u.role = 'customer'
-       ORDER BY u.created_at DESC`,
-    )
-    .all();
+  const rows = await db.all(
+    `SELECT u.id, u.full_name, u.email, u.mobile, u.city, u.residence_type, u.created_at,
+            (SELECT COUNT(*) FROM enquiries e WHERE e.user_id = u.id) as enquiry_count,
+            (SELECT COUNT(*) FROM saved_renders r WHERE r.user_id = u.id) as render_count
+     FROM users u
+     WHERE u.role = 'customer'
+     ORDER BY u.created_at DESC`,
+  );
 
   return res.json({ users: rows });
 });
 
-/**
- * GET /api/v1/admin/renders
- */
-router.get('/renders', requireAdmin, (_req, res) => {
+router.get('/renders', requireAdmin, async (_req, res) => {
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT r.*, u.full_name as user_name, u.email as user_email
-       FROM saved_renders r
-       LEFT JOIN users u ON u.id = r.user_id
-       ORDER BY r.created_at DESC`,
-    )
-    .all();
+  const rows = await db.all(
+    `SELECT r.*, u.full_name as user_name, u.email as user_email
+     FROM saved_renders r
+     LEFT JOIN users u ON u.id = r.user_id
+     ORDER BY r.created_at DESC`,
+  );
 
   return res.json({ renders: rows });
 });
