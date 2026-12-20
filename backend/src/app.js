@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
@@ -19,14 +20,52 @@ export async function createApp({ dbPath } = {}) {
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true }));
 
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const backendRoot = path.resolve(__dirname, '..');
+
+  // Static assets for lift models and uploaded photos
   app.use(
     '/assets/models',
-    express.static(path.resolve(process.cwd(), 'public', 'models')),
+    express.static(path.join(backendRoot, 'public', 'models')),
   );
   app.use(
     '/uploads',
-    express.static(path.resolve(process.cwd(), 'uploads')),
+    express.static(path.join(backendRoot, 'uploads')),
   );
+
+  // Admin Panel UI (served at /admin and /admin/)
+  const adminPublicDir = path.resolve(backendRoot, '..', 'admin', 'public');
+  const adminIndexPath = path.join(adminPublicDir, 'index.html');
+  const sendAdminHtml = (_req, res) => {
+    res.setHeader(
+      'Cache-Control',
+      'no-store, no-cache, must-revalidate, proxy-revalidate',
+    );
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.sendFile(adminIndexPath);
+  };
+
+  app.get(['/admin', '/admin/', '/admin/index.html'], sendAdminHtml);
+  app.use(
+    '/admin',
+    express.static(adminPublicDir, {
+      index: false,
+      etag: false,
+      lastModified: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader(
+            'Cache-Control',
+            'no-store, no-cache, must-revalidate, proxy-revalidate',
+          );
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        }
+      },
+    }),
+  );
+  app.get('/admin/*', sendAdminHtml);
 
   // Swagger UI (clean: no topbar, no Servers dropdown, no schema clutter)
   app.use(
