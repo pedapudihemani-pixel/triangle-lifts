@@ -35,7 +35,7 @@ async function extractKeyFrames(videoPath, trimStartSec = 0, trimEndSec = 20) {
   );
   fs.mkdirSync(framesDir, { recursive: true });
 
-  const outPattern = path.join(framesDir, 'frame_%02d.jpg');
+  const outPattern = path.join(framesDir, 'frame_%02d.png');
   const binary = ffmpegPath || 'ffmpeg';
 
   const safeStart = Math.max(0, Number(trimStartSec) || 0);
@@ -45,7 +45,9 @@ async function extractKeyFrames(videoPath, trimStartSec = 0, trimEndSec = 20) {
     20,
   );
   const stepSeconds = Math.max(1, clipDuration / 6);
-  const fpsFilter = `fps=1/${stepSeconds.toFixed(2)},scale=1080:-2`;
+  // Output RGB24 PNG frames so Samsung/iPhone HDR/HEVC videos never fail with
+  // FFmpeg MJPEG "Invalid color range" (-22) errors.
+  const vfFilter = `fps=1/${stepSeconds.toFixed(2)},scale=1080:-2,format=rgb24`;
 
   // Fast input seek (-ss before -i) and strict 20-second clip cap (-t)
   await execFileAsync(binary, [
@@ -59,17 +61,15 @@ async function extractKeyFrames(videoPath, trimStartSec = 0, trimEndSec = 20) {
     '-t',
     clipDuration.toFixed(2),
     '-vf',
-    fpsFilter,
+    vfFilter,
     '-frames:v',
     '6',
-    '-q:v',
-    '3',
     outPattern,
   ]);
 
   let files = fs
     .readdirSync(framesDir)
-    .filter((f) => f.endsWith('.jpg'))
+    .filter((f) => f.endsWith('.png') || f.endsWith('.jpg'))
     .sort()
     .map((f, idx) => ({
       fileName: f,
@@ -80,7 +80,7 @@ async function extractKeyFrames(videoPath, trimStartSec = 0, trimEndSec = 20) {
 
   // Fallback for very short (<3s) clips: grab the frame at safeStart
   if (files.length === 0) {
-    const singleOut = path.join(framesDir, 'frame_01.jpg');
+    const singleOut = path.join(framesDir, 'frame_01.png');
     await execFileAsync(binary, [
       '-hide_banner',
       '-loglevel',
@@ -92,15 +92,13 @@ async function extractKeyFrames(videoPath, trimStartSec = 0, trimEndSec = 20) {
       '-frames:v',
       '1',
       '-vf',
-      'scale=1080:-2',
-      '-q:v',
-      '3',
+      'scale=1080:-2,format=rgb24',
       singleOut,
     ]);
     if (fs.existsSync(singleOut)) {
       files = [
         {
-          fileName: 'frame_01.jpg',
+          fileName: 'frame_01.png',
           fullPath: singleOut,
           relativeFolder: path.basename(framesDir),
           approxSeconds: Math.round(safeStart + 1),
@@ -239,7 +237,7 @@ export async function generateFrom360Video({
     housePhotoFile: {
       path: bestFrame.fullPath,
       originalname: bestFrame.fileName,
-      mimetype: 'image/jpeg',
+      mimetype: bestFrame.fileName.endsWith('.png') ? 'image/png' : 'image/jpeg',
     },
     liftModel,
     roomLabel,
