@@ -111,13 +111,27 @@ async function analyzePlacementWithFreeGemini({
   }
 }
 
+function escapeXml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function mmToFeet(mm) {
+  const feet = Number(mm || 0) / 304.8;
+  return feet.toFixed(1);
+}
+
 /**
- * Composites the selected TRIANGLE LIFTS product cleanly into the user's house
- * photo at the AI-detected architectural coordinates with shadow and bronze frame.
+ * Renders a crisp, translucent architectural lift shaft & CAD dimension plan
+ * overlay directly onto the user's house photo at the AI-detected coordinates
+ * (replacing the flat pasted brochure image with a real engineering blueprint).
  */
 async function compositeLiftIntoHousePhoto({
   housePhotoPath,
-  modelImageFullPath,
   placement,
   baseUrl,
   liftModel,
@@ -126,49 +140,181 @@ async function compositeLiftIntoHousePhoto({
   const houseW = houseMeta.width || 1200;
   const houseH = houseMeta.height || 800;
 
+  // Keep enough margin around the shaft so dimension arrows & callouts never clip
+  const marginX = Math.max(48, Math.round(houseW * 0.08));
+  const marginTop = Math.max(56, Math.round(houseH * 0.09));
+  const marginBottom = Math.max(56, Math.round(houseH * 0.09));
+
   let boxW = Math.round((houseW * placement.widthPercent) / 100);
   let boxH = Math.round((houseH * placement.heightPercent) / 100);
   let left = Math.round((houseW * placement.xPercent) / 100);
   let top = Math.round((houseH * placement.yPercent) / 100);
 
-  // Keep inside canvas bounds
-  boxW = clamp(boxW, 90, houseW - 24);
-  boxH = clamp(boxH, 140, houseH - 24);
-  left = clamp(left, 12, houseW - boxW - 12);
-  top = clamp(top, 12, houseH - boxH - 12);
+  boxW = clamp(boxW, Math.round(houseW * 0.22), houseW - marginX * 2);
+  boxH = clamp(boxH, Math.round(houseH * 0.42), houseH - marginTop - marginBottom);
+  left = clamp(left, marginX, houseW - boxW - marginX);
+  top = clamp(top, marginTop, houseH - boxH - marginBottom);
 
-  // Resize lift product image to fit the detected architectural bay
-  const resizedLift = await sharp(modelImageFullPath)
-    .resize(boxW, boxH, { fit: 'cover', position: 'centre' })
-    .png()
-    .toBuffer();
+  const right = left + boxW;
+  const bottom = top + boxH;
+  const centerX = Math.round(left + boxW / 2);
+  const centerY = Math.round(top + boxH / 2);
 
-  // Create subtle rounded architectural bronze/glass frame + soft shadow overlay
-  const pad = 10;
-  const frameW = boxW + pad * 2;
-  const frameH = boxH + pad * 2;
-  const frameSvg = Buffer.from(`
-    <svg width="${frameW}" height="${frameH}" xmlns="http://www.w3.org/2000/svg">
+  const widthMm = Number(liftModel.width_mm || 1100);
+  const depthMm = Number(liftModel.depth_mm || 1200);
+  const pitLabel = String(liftModel.pit_label || 'Zero Pit');
+  const maxFloors = Number(liftModel.max_floors || 4);
+  const isCylindrical = Boolean(liftModel.is_cylindrical);
+  const fitScore = placement.fitScorePercent ?? 92;
+
+  const widthText = `${widthMm.toLocaleString('en-IN')} mm (${mmToFeet(widthMm)} ft)`;
+  const depthText = `Depth ${depthMm.toLocaleString('en-IN')} mm (${mmToFeet(depthMm)} ft)`;
+  const heightText = `H 2,450 mm · G+${Math.max(1, maxFloors - 1)}`;
+  const modelTag = escapeXml(
+    `${liftModel.short_name || liftModel.name} · ${fitScore}% FIT`,
+  );
+  const pitText = escapeXml(pitLabel);
+
+  const scale = clamp(Math.min(houseW, houseH) / 900, 0.72, 1.45);
+  const fontSize = Math.round(15 * scale);
+  const smallFont = Math.round(13 * scale);
+  const badgeH = Math.round(28 * scale);
+  const pillRx = Math.round(badgeH / 2);
+  const dimOffset = Math.round(22 * scale);
+  const strokeW = Math.max(2, Math.round(2.6 * scale));
+  const cornerLen = Math.round(20 * scale);
+  const floorDepthPx = Math.round(Math.min(boxW * 0.22, 34 * scale));
+
+  // Architectural glass cabin interior framing (cylindrical vs rectangular)
+  const shaftInteriorSvg = isCylindrical
+    ? `
+      <!-- Cylindrical 360° Glass Shaft -->
+      <rect x="${left}" y="${top}" width="${boxW}" height="${boxH}" rx="${Math.round(boxW * 0.18)}"
+            fill="url(#glassGrad)" stroke="#E6C79C" stroke-width="${strokeW}" />
+      <ellipse cx="${centerX}" cy="${top + Math.round(14 * scale)}" rx="${Math.round(boxW / 2)}" ry="${Math.round(14 * scale)}"
+               fill="rgba(230,199,156,0.28)" stroke="#E6C79C" stroke-width="${strokeW}" />
+      <ellipse cx="${centerX}" cy="${bottom - Math.round(14 * scale)}" rx="${Math.round(boxW / 2)}" ry="${Math.round(14 * scale)}"
+               fill="rgba(230,199,156,0.34)" stroke="#E6C79C" stroke-width="${strokeW}" />
+      <line x1="${Math.round(left + boxW * 0.28)}" y1="${top + Math.round(14 * scale)}" x2="${Math.round(left + boxW * 0.28)}" y2="${bottom - Math.round(14 * scale)}"
+            stroke="rgba(255,255,255,0.45)" stroke-width="${Math.max(1.5, strokeW * 0.65)}" />
+      <line x1="${Math.round(left + boxW * 0.72)}" y1="${top + Math.round(14 * scale)}" x2="${Math.round(left + boxW * 0.72)}" y2="${bottom - Math.round(14 * scale)}"
+            stroke="rgba(255,255,255,0.45)" stroke-width="${Math.max(1.5, strokeW * 0.65)}" />
+    `
+    : `
+      <!-- Rectangular Glass & Metal Shaft Blueprint -->
+      <rect x="${left}" y="${top}" width="${boxW}" height="${boxH}" rx="6"
+            fill="url(#glassGrad)" stroke="#E6C79C" stroke-width="${strokeW}" />
+      <!-- Inner door & structural mullion guide lines -->
+      <line x1="${centerX}" y1="${top + Math.round(18 * scale)}" x2="${centerX}" y2="${bottom - floorDepthPx}"
+            stroke="rgba(230,199,156,0.55)" stroke-width="${Math.max(1.5, strokeW * 0.6)}" stroke-dasharray="6,5" />
+      <rect x="${left + Math.round(boxW * 0.08)}" y="${top + Math.round(16 * scale)}"
+            width="${Math.round(boxW * 0.84)}" height="${Math.max(40, boxH - floorDepthPx - Math.round(28 * scale))}"
+            fill="none" stroke="rgba(255,255,255,0.48)" stroke-width="${Math.max(1.5, strokeW * 0.55)}" />
+      <!-- Floor footprint deck perspective band -->
+      <polygon points="${left},${bottom} ${right},${bottom} ${right - Math.round(12 * scale)},${bottom - floorDepthPx} ${left + Math.round(12 * scale)},${bottom - floorDepthPx}"
+               fill="rgba(230,199,156,0.34)" stroke="#E6C79C" stroke-width="${Math.max(1.5, strokeW * 0.75)}" />
+      <!-- Top canopy header band -->
+      <rect x="${left}" y="${top}" width="${boxW}" height="${Math.round(14 * scale)}" rx="4"
+            fill="rgba(42,31,23,0.72)" stroke="#E6C79C" stroke-width="${Math.max(1.5, strokeW * 0.75)}" />
+    `;
+
+  const topDimY = Math.max(Math.round(18 * scale), top - dimOffset);
+  const rightDimX = Math.min(houseW - Math.round(18 * scale), right + dimOffset);
+  const bottomBadgeY = Math.min(houseH - badgeH - 8, bottom + Math.round(12 * scale));
+
+  const topPillW = Math.round(widthText.length * fontSize * 0.62 + 24 * scale);
+  const modelPillW = Math.round(modelTag.length * smallFont * 0.60 + 26 * scale);
+  const bottomPillText = `${depthText}  ·  ${pitText}`;
+  const bottomPillW = Math.min(
+    houseW - 24,
+    Math.round(bottomPillText.length * smallFont * 0.58 + 26 * scale),
+  );
+  const rightPillW = Math.round(heightText.length * smallFont * 0.58 + 22 * scale);
+
+  const blueprintSvg = Buffer.from(`
+    <svg width="${houseW}" height="${houseH}" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <filter id="shadow" x="-15%" y="-15%" width="130%" height="130%">
-          <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#1b1510" flood-opacity="0.55" />
+        <linearGradient id="glassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#D9EEF8" stop-opacity="0.34" />
+          <stop offset="50%" stop-color="#9AC6DE" stop-opacity="0.16" />
+          <stop offset="100%" stop-color="#E6C79C" stop-opacity="0.26" />
+        </linearGradient>
+        <filter id="pillShadow" x="-15%" y="-15%" width="130%" height="130%">
+          <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity="0.45" />
         </filter>
       </defs>
-      <rect x="${pad}" y="${pad}" width="${boxW}" height="${boxH}" rx="10" ry="10"
-            fill="none" stroke="#c9a880" stroke-width="3" filter="url(#shadow)" />
+
+      ${shaftInteriorSvg}
+
+      <!-- Architectural CAD Corner Brackets -->
+      <path d="M ${left - 6} ${top + cornerLen} L ${left - 6} ${top - 6} L ${left + cornerLen} ${top - 6}"
+            fill="none" stroke="#FFFFFF" stroke-width="${strokeW}" stroke-linecap="round" />
+      <path d="M ${right - cornerLen} ${top - 6} L ${right + 6} ${top - 6} L ${right + 6} ${top + cornerLen}"
+            fill="none" stroke="#FFFFFF" stroke-width="${strokeW}" stroke-linecap="round" />
+      <path d="M ${left - 6} ${bottom - cornerLen} L ${left - 6} ${bottom + 6} L ${left + cornerLen} ${bottom + 6}"
+            fill="none" stroke="#FFFFFF" stroke-width="${strokeW}" stroke-linecap="round" />
+      <path d="M ${right - cornerLen} ${bottom + 6} L ${right + 6} ${bottom + 6} L ${right + 6} ${bottom - cornerLen}"
+            fill="none" stroke="#FFFFFF" stroke-width="${strokeW}" stroke-linecap="round" />
+
+      <!-- TOP WIDTH DIMENSION LINE -->
+      <line x1="${left}" y1="${topDimY}" x2="${right}" y2="${topDimY}"
+            stroke="#FFE2B6" stroke-width="${Math.max(1.8, strokeW * 0.8)}" />
+      <line x1="${left}" y1="${topDimY - 7}" x2="${left}" y2="${top - 4}"
+            stroke="#FFE2B6" stroke-width="${Math.max(1.5, strokeW * 0.65)}" />
+      <line x1="${right}" y1="${topDimY - 7}" x2="${right}" y2="${top - 4}"
+            stroke="#FFE2B6" stroke-width="${Math.max(1.5, strokeW * 0.65)}" />
+      <g filter="url(#pillShadow)">
+        <rect x="${clamp(Math.round(centerX - topPillW / 2), 8, houseW - topPillW - 8)}"
+              y="${Math.max(6, topDimY - Math.round(badgeH / 2))}"
+              width="${topPillW}" height="${badgeH}" rx="${pillRx}"
+              fill="#1E1712" fill-opacity="0.90" stroke="#E6C79C" stroke-width="1.4" />
+        <text x="${clamp(centerX, Math.round(topPillW / 2) + 8, houseW - Math.round(topPillW / 2) - 8)}"
+              y="${Math.max(6, topDimY - Math.round(badgeH / 2)) + Math.round(badgeH * 0.67)}"
+              text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif"
+              font-size="${fontSize}" font-weight="700" fill="#FFE8C2">${escapeXml(widthText)}</text>
+      </g>
+
+      <!-- RIGHT VERTICAL HEIGHT DIMENSION LINE -->
+      <line x1="${rightDimX}" y1="${top}" x2="${rightDimX}" y2="${bottom}"
+            stroke="#FFE2B6" stroke-width="${Math.max(1.8, strokeW * 0.8)}" />
+      <line x1="${right + 4}" y1="${top}" x2="${rightDimX + 7}" y2="${top}"
+            stroke="#FFE2B6" stroke-width="${Math.max(1.5, strokeW * 0.65)}" />
+      <line x1="${right + 4}" y1="${bottom}" x2="${rightDimX + 7}" y2="${bottom}"
+            stroke="#FFE2B6" stroke-width="${Math.max(1.5, strokeW * 0.65)}" />
+      <g transform="translate(${rightDimX}, ${centerY}) rotate(-90)" filter="url(#pillShadow)">
+        <rect x="${-Math.round(rightPillW / 2)}" y="${-Math.round(badgeH / 2)}"
+              width="${rightPillW}" height="${badgeH}" rx="${pillRx}"
+              fill="#1E1712" fill-opacity="0.90" stroke="#E6C79C" stroke-width="1.4" />
+        <text x="0" y="${Math.round(badgeH * 0.17)}" text-anchor="middle"
+              font-family="DejaVu Sans, Arial, sans-serif"
+              font-size="${smallFont}" font-weight="700" fill="#FFFFFF">${escapeXml(heightText)}</text>
+      </g>
+
+      <!-- CENTER MODEL & FIT BADGE INSIDE SHAFT -->
+      <g filter="url(#pillShadow)">
+        <rect x="${clamp(Math.round(centerX - modelPillW / 2), 8, houseW - modelPillW - 8)}"
+              y="${Math.round(top + Math.max(24 * scale, boxH * 0.10))}"
+              width="${modelPillW}" height="${badgeH}" rx="${pillRx}"
+              fill="#8B6843" fill-opacity="0.92" stroke="#FFE8C2" stroke-width="1.2" />
+        <text x="${clamp(centerX, Math.round(modelPillW / 2) + 8, houseW - Math.round(modelPillW / 2) - 8)}"
+              y="${Math.round(top + Math.max(24 * scale, boxH * 0.10)) + Math.round(badgeH * 0.67)}"
+              text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif"
+              font-size="${smallFont}" font-weight="700" fill="#FFFFFF">${modelTag}</text>
+      </g>
+
+      <!-- BOTTOM DEPTH & PIT FOOTPRINT CALLOUT -->
+      <g filter="url(#pillShadow)">
+        <rect x="${clamp(Math.round(centerX - bottomPillW / 2), 10, houseW - bottomPillW - 10)}"
+              y="${bottomBadgeY}"
+              width="${bottomPillW}" height="${badgeH}" rx="${pillRx}"
+              fill="#1E1712" fill-opacity="0.92" stroke="#E6C79C" stroke-width="1.4" />
+        <text x="${clamp(centerX, Math.round(bottomPillW / 2) + 10, houseW - Math.round(bottomPillW / 2) - 10)}"
+              y="${bottomBadgeY + Math.round(badgeH * 0.67)}"
+              text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif"
+              font-size="${smallFont}" font-weight="700" fill="#FFFFFF">${escapeXml(bottomPillText)}</text>
+      </g>
     </svg>
   `);
-
-  const roundedMask = Buffer.from(`
-    <svg width="${boxW}" height="${boxH}" xmlns="http://www.w3.org/2000/svg">
-      <rect x="0" y="0" width="${boxW}" height="${boxH}" rx="10" ry="10" fill="#fff" />
-    </svg>
-  `);
-
-  const maskedLift = await sharp(resizedLift)
-    .composite([{ input: roundedMask, blend: 'dest-in' }])
-    .png()
-    .toBuffer();
 
   const rendersDir = path.resolve(process.cwd(), 'uploads', 'renders');
   fs.mkdirSync(rendersDir, { recursive: true });
@@ -177,14 +323,7 @@ async function compositeLiftIntoHousePhoto({
   const outPath = path.join(rendersDir, fileName);
 
   await sharp(housePhotoPath)
-    .composite([
-      { input: maskedLift, left, top },
-      {
-        input: frameSvg,
-        left: Math.max(0, left - pad),
-        top: Math.max(0, top - pad),
-      },
-    ])
+    .composite([{ input: blueprintSvg, left: 0, top: 0 }])
     .png({ quality: 92 })
     .toFile(outPath);
 
