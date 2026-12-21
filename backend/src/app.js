@@ -23,10 +23,21 @@ export async function createApp({ dbPath } = {}) {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const backendRoot = path.resolve(__dirname, '..');
 
-  // Static assets for lift models and uploaded photos
+  // Static assets for lift models, 3D AR GLB models, and uploaded photos
   app.use(
     '/assets/models',
     express.static(path.join(backendRoot, 'public', 'models')),
+  );
+  app.use(
+    '/assets/models-3d',
+    express.static(path.join(backendRoot, 'public', 'models-3d'), {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.glb')) {
+          res.setHeader('Content-Type', 'model/gltf-binary');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+        }
+      },
+    }),
   );
   app.use(
     '/uploads',
